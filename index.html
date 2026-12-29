@@ -223,9 +223,11 @@ const KEY='mis-raices-v1';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let P=[],sel=null,foto=null,editId=null,preset={},Z=1,primera=true,autoFit=true,LAY=null,TW=0,TH=0;
-try{P=JSON.parse(localStorage.getItem(KEY)||localStorage.getItem('arbol-genealogico-v1'))||[]}catch(e){}
+const Q=new URLSearchParams(location.search),VER=Q.get('ver');
+if(!VER)try{P=JSON.parse(localStorage.getItem(KEY)||localStorage.getItem('arbol-genealogico-v1'))||[]}catch(e){}
 let CFG={};try{CFG=JSON.parse(localStorage.getItem('mis-raices-cfg'))||{}}catch(e){}
-let save=()=>{try{localStorage.setItem(KEY,JSON.stringify(P))}catch(e){}};
+if(VER&&Q.get('l'))CFG.idioma=Q.get('l');
+let save=()=>{if(VER)return;try{localStorage.setItem(KEY,JSON.stringify(P))}catch(e){}};
 const get=id=>P.find(p=>p.id===id);
 const uid=()=>'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const nombre=p=>((p.nom||'')+' '+(p.ape||'')).trim()||'Sin nombre';
@@ -755,7 +757,7 @@ const E=(h)=>{const d=document.createElement('div');d.innerHTML=h;return d.first
 /* --- Álbumes (IndexedDB) --- */
 let FOTOS=[],db;
 const tx=(m,f)=>{if(db)f(db.transaction('f',m).objectStore('f'))};
-const rq=indexedDB.open('mis-raices',1);
+const rq=VER?{}:indexedDB.open('mis-raices',1);
 rq.onupgradeneeded=()=>rq.result.createObjectStore('f',{keyPath:'id'});
 rq.onsuccess=()=>{db=rq.result;tx('readonly',s=>{s.getAll().onsuccess=e=>{FOTOS=e.target.result;ficha()}})};
 const comprimir=f=>new Promise((ok,no)=>{const im=new Image();im.onload=()=>{const k=Math.min(1,1100/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.74))};im.onerror=no;im.src=URL.createObjectURL(f)});
@@ -837,9 +839,9 @@ const save0=save;save=()=>{save0();subir();cumple()};
 const estado=t=>$('#c_sinc').textContent=t;
 async function nube(){if(!FIREBASE){$('#c_log').onclick=()=>alert('Falta pegar tu configuración de Firebase en index.html');estado('Sin sincronizar: datos solo en este dispositivo');return}
   for(const m of['app','auth','firestore'])await new Promise((ok,no)=>{const s=document.createElement('script');s.src=`https://www.gstatic.com/firebasejs/10.12.2/firebase-${m}-compat.js`;s.onload=ok;s.onerror=no;document.head.append(s)});
-  firebase.initializeApp(FIREBASE);const au=firebase.auth();
+  firebase.initializeApp(FIREBASE);if(VER){verArbol();return}const au=firebase.auth();
   $('#c_log').onclick=()=>au.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>alert(e.message));
-  au.onAuthStateChanged(u=>{if(!u){estado('Sin sesión');return}estado(u.email);
+  au.onAuthStateChanged(u=>{compartir(u);if(!u){estado('Sin sesión');return}estado(u.email);
     const base=firebase.firestore().collection('users').doc(u.uid),fail=e=>estado('Error: '+e.code);
     const unir=(nom,local,aplicar)=>{const col=base.collection(nom);let vis=null;
       const env=()=>{if(!vis)return;const ids=new Set();local().forEach((x,i)=>{const j=JSON.stringify(x),k=i+j;ids.add(x.id);if(vis.get(x.id)!==k){vis.set(x.id,k);col.doc(x.id).set({j,o:i}).catch(fail)}});[...vis.keys()].forEach(id=>{if(!ids.has(id)){vis.delete(id);col.doc(id).delete().catch(fail)}})};
@@ -850,6 +852,57 @@ async function nube(){if(!FIREBASE){$('#c_log').onclick=()=>alert('Falta pegar t
         primero=false;vis=new Map(r.map((x,i)=>[x.id,d[i].o+d[i].j]));if(!igual)aplicar(r)},fail);return env};
     const a=unir('personas',()=>P,r=>{P=r;save0();render();cumple()}),b=unir('fotos',()=>FOTOS,r=>{FOTOS=r;tx('readwrite',s=>{s.clear();r.forEach(x=>s.put(x))});ficha()});
     subir=()=>{a();b()}})}
+/* --- Compartir en solo lectura --- */
+const T=(es,g)=>gl()?g:es;
+let abrirCompartir=()=>alert(T('Primero entra con Google en Configuración.','Primeiro entra con Google en Configuración.'));
+function compartir(u){
+  if(!u){abrirCompartir=()=>alert(T('Primero entra con Google en Configuración.','Primeiro entra con Google en Configuración.'));return}
+  const fs=firebase.firestore(),base=fs.collection('users').doc(u.uid),aj=base.collection('ajustes').doc('compartir'),ref=t=>fs.collection('compartidos').doc(t);
+  let t=null,cola=Promise.resolve(),reloj;
+  const copiar=async()=>{const k=t;if(!k)return;
+    for(const n of['personas','fotos']){const [a,b]=await Promise.all([base.collection(n).get({source:'server'}),ref(k).collection(n).get({source:'server'})]);
+      const v=new Map(b.docs.map(d=>[d.id,d.data()]));
+      for(const d of a.docs){const x=d.data(),y=v.get(d.id);v.delete(d.id);if(t===k&&(!y||y.j!==x.j||y.o!==x.o))await ref(k).collection(n).doc(d.id).set(x)}
+      for(const id of v.keys())await ref(k).collection(n).doc(id).delete()}
+    await ref(k).update({cfg:{estilo:CFG.estilo||'moderno',cinta:!!CFG.cinta}})};
+  const pub=()=>cola=cola.then(copiar).catch(e=>estado('Error: '+e.code));
+  const luego=()=>{clearTimeout(reloj);reloj=setTimeout(pub,2000)};
+  aj.onSnapshot(d=>{t=d.exists?d.data().t:null;luego()});
+  for(const n of['personas','fotos'])base.collection(n).onSnapshot(s=>{if(!s.metadata.hasPendingWrites)luego()});
+  abrirCompartir=()=>{
+    const d=E('<dialog style="max-width:min(92vw,460px)"><h3></h3><p></p><input readonly style="width:100%"><p><button class="p" data-x="crear"></button> <button class="p" data-x="env"></button> <button class="d" data-x="off"></button> <button data-x="fin"></button></p></dialog>');
+    const q=x=>d.querySelector('[data-x="'+x+'"]'),i=d.querySelector('input'),m=d.querySelector('p');
+    d.querySelector('h3').textContent=T('Compartir árbol','Compartir árbore');
+    q('crear').textContent=T('Crear enlace','Crear ligazón');q('env').textContent=T('Enviar o copiar','Enviar ou copiar');q('off').textContent=T('Desactivar enlace','Desactivar ligazón');q('fin').textContent=T('Cerrar','Pechar');
+    const pintar=msg=>{i.hidden=q('env').hidden=q('off').hidden=!t;q('crear').hidden=!!t;i.value=t?location.origin+location.pathname+'?ver='+t:'';
+      m.textContent=msg||T('Quien tenga el enlace verá todos los datos y fotos, sin poder cambiar nada.','Quen teña a ligazón verá todos os datos e fotos, sen poder cambiar nada.')};
+    const hacer=async f=>{d.querySelectorAll('button').forEach(b=>b.disabled=true);m.textContent=T('Un momento…','Un momento…');
+      try{await f();pintar()}catch(e){pintar('Error: '+(e.code||e.message))}d.querySelectorAll('button').forEach(b=>b.disabled=false)};
+    q('crear').onclick=()=>hacer(async()=>{const k=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+      await ref(k).set({owner:u.uid});t=k;await (cola=cola.then(copiar));await aj.set({t:k})});
+    q('env').onclick=async()=>{try{if(navigator.share)await navigator.share({title:'MIS RAÍCES',url:i.value});else{await navigator.clipboard.writeText(i.value);m.textContent=T('Enlace copiado.','Ligazón copiada.')}}catch(e){i.select()}};
+    q('off').onclick=()=>confirm(T('¿Desactivar el enlace? Dejará de funcionar.','Desactivar a ligazón? Deixará de funcionar.'))&&hacer(async()=>{const k=t;t=null;await cola;
+      for(const n of['personas','fotos'])for(const x of(await ref(k).collection(n).get()).docs)await x.ref.delete();
+      await ref(k).delete();await aj.delete()});
+    q('fin').onclick=()=>d.close();d.onclose=()=>d.remove();pintar();document.body.append(d);d.showModal()};
+}
+const bc=E('<button></button>');bc.textContent=T('Compartir árbol','Compartir árbore');bc.onclick=()=>abrirCompartir();
+if(!VER)document.querySelector('#cfg').before(bc);
+/* --- Vista de invitado --- */
+async function verArbol(){
+  const ref=firebase.firestore().collection('compartidos').doc(VER),no=()=>{document.querySelector('main').innerHTML='<p style="padding:2rem">'+T('Este enlace no está disponible.','Esta ligazón non está dispoñible.')+'</p>'};
+  try{const d=await ref.get();if(!d.exists)return no();Object.assign(CFG,d.data().cfg||{});
+    const oir=(n,f)=>ref.collection(n).onSnapshot(s=>{f(s.docs.map(x=>x.data()).sort((a,b)=>a.o-b.o).map(x=>JSON.parse(x.j)));render();traducir()},no);
+    oir('personas',r=>P=r);oir('fotos',r=>FOTOS=r)}catch(e){no()}
+}
+if(VER){
+  document.body.classList.add('ver');
+  document.head.append(E('<style>.ver :is(#nuevo,#exp,#ged,#imp,#cfg,#vacio,.acc,.mas,.nota,.visor .d){display:none!important}.ver .visor input{pointer-events:none;border:0}#subir{display:none}@media(max-width:820px){.ver .intro{display:none}.ver #subir{display:block;position:fixed;right:12px;bottom:12px;z-index:20}}</style>'));
+  abrir=()=>{};
+  const up=E('<button id="subir" class="p"></button>');up.textContent=T('↑ Árbol','↑ Árbore');up.onclick=()=>scrollTo({top:0,behavior:'smooth'});document.body.append(up);
+  let ult=null;const f1=ficha;ficha=function(){f1();if(sel&&sel!==ult&&innerWidth<=820)$('#panel').scrollIntoView({behavior:'smooth'});ult=sel};
+  idi.onclick=e=>{const b=e.target.closest('[data-l]');if(b){Q.set('l',b.dataset.l);location.search=Q}};
+}
 nube().catch(()=>estado('Sin conexión'));
 if(gl()){document.title='As miñas raíces';document.documentElement.lang='gl'}
 render();cumple();traducir();
