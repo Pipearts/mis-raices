@@ -654,19 +654,20 @@ function parejaLabel(tp,t){const m=t.sex==='M',f=t.sex==='F',g=(a,b,c)=>m?a:f?b:
     case 'pareja':case 'desconocido':case 'otros':return 'Pareja';
     default:return g('Esposo','Esposa','Pareja')}}
 const MARR=['casado','divorciado','separado','viudo','anulacion'];
-function actualizarRel(){const h=!($('#f_par').value||preset.pareja);$('#l_rel').hidden=h;$('#bloqmat').hidden=h||!MARR.includes($('#f_rel').value)}
+function actualizarRel(){const h=!($('#f_par').value||preset.pareja);$('#l_rel').hidden=h;$('#bloqmat').hidden=h||!['',...MARR].includes($('#f_rel').value)}
 function setMat(a,b,f,l){const x=get(a),y=get(b);if(!x||!y)return;[[x,b],[y,a]].forEach(([p,o])=>{p.mat=p.mat||{};if(f||l)p.mat[o]={f,l};else delete p.mat[o]})}
 let matId=null;
+function sinAnio(p){const v=x=>$('#f_'+p+'_'+x).value.trim();if(v('y')||!(v('d')||v('m')))return false;alert(gl()?'Falta o ano da data do matrimonio.':'Falta el año de la fecha de matrimonio.');return true}
 function abrirMat(id){const p=get(sel),o=get(id);if(!p||!o)return;matId=id;const m=(p.mat&&p.mat[id])||{};
   $('#dmat_sub').textContent=nombre(p)+' y '+nombre(o);ponerFecha('mat2',m.f);$('#f_lugm2').value=m.l||'';$('#dmat').showModal()}
 $('#dmat_c').onclick=()=>$('#dmat').close();
-$('#dmat_g').onclick=()=>{setMat(sel,matId,leerFecha('mat2'),$('#f_lugm2').value.trim());save();render();$('#dmat').close()};
+$('#dmat_g').onclick=()=>{if(sinAnio('mat2'))return;setMat(sel,matId,leerFecha('mat2'),$('#f_lugm2').value.trim());save();render();$('#dmat').close()};
 $('#f_par').onchange=actualizarRel;$('#f_rel').onchange=actualizarRel;
 function unir(a,b,t){const x=get(a),y=get(b);if(!x||!y)return;x.sp=x.sp||[];y.sp=y.sp||[];
   if(!x.sp.includes(b))x.sp.push(b);if(!y.sp.includes(a))y.sp.push(a);
   if(t!==undefined)[[x,b],[y,a]].forEach(([p,o])=>{p.rel=p.rel||{};if(t)p.rel[o]=t;else delete p.rel[o]})}
 $('#frm').onsubmit=e=>{
-  const nom=$('#f_nom').value.trim();if(!nom){e.preventDefault();return}
+  const nom=$('#f_nom').value.trim();if(!nom||(!$('#bloqmat').hidden&&sinAnio('mat'))){e.preventDefault();return}
   const mu=$('#f_mu').checked;
   let p=editId?get(editId):{id:uid(),sp:[]};
   Object.assign(p,{nom,ape:$('#f_ape').value.trim(),sex:$('#f_sex').value,est:$('#f_est').value,nac:leerFecha('nac'),lug:$('#f_lug').value.trim(),
@@ -678,7 +679,7 @@ $('#frm').onsubmit=e=>{
   if(par)unir(p.id,par,$('#f_rel').value);
   if(preset.hijoDe){const c=get(preset.hijoDe);if(c){if(p.sex==='F')c.mid=p.id;else c.fid=p.id}}
   if(preset.pareja)unir(p.id,preset.pareja,$('#f_rel').value);
-  {const pp=par||preset.pareja,tp=$('#f_rel').value;if(pp){if(MARR.includes(tp))setMat(p.id,pp,leerFecha('mat'),$('#f_lugm').value.trim());else setMat(p.id,pp,'','')}}
+  {const pp=par||preset.pareja,tp=$('#f_rel').value;if(pp&&!$('#bloqmat').hidden)setMat(p.id,pp,leerFecha('mat'),$('#f_lugm').value.trim())}
   sel=p.id;save();if(!visibles()[p.id])limpiarColapsos();else render();setTimeout(()=>centrar(p.id),50);
 };
 $('#cancel').onclick=()=>$('#dlg').close();
